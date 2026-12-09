@@ -1,5 +1,4 @@
-cd A:\WebScraping\webscraper
-git status# Web Scraper
+# Web Scraper
 
 Web Scraper collects data from **any website**, following governance rules at every step. You can
 give it **keywords**: results for them are shown first, and everything else follows below.
@@ -15,8 +14,10 @@ For every page it:
 4. **Removes anything the source doesn't support**, so the stored data and reports contain no invented figures.
 5. **Stores the results** in a database and shows them in a web dashboard, with CSV and PDF reports.
 
-The default LLM runs **locally with Ollama**, so no API key is needed and no data leaves your machine.
-Free hosted models on [OpenRouter](https://openrouter.ai) can be used instead.
+The default LLM is a free hosted model on [OpenRouter](https://openrouter.ai), which needs a free API key.
+Page content, with personal data redacted, is sent to OpenRouter for processing. If the hosted model fails,
+the job continues on a local [Ollama](https://ollama.com) model when one is available. To keep all data on
+your machine, use the local Ollama profile instead.
 
 ---
 
@@ -73,10 +74,11 @@ page is covered. See [Long pages](#long-pages-rag).
 | --- | --- | --- |
 | Python | 3.11 or newer (tested on 3.13) | Backend and CLI |
 | Node.js | 20.19 or newer (tested on 22) | Web dashboard |
-| [Ollama](https://ollama.com) | Any recent version | Default local LLM. Alternatively, use an OpenRouter key |
+| [OpenRouter](https://openrouter.ai) API key | Free | Default LLM. Not needed if you use the local Ollama profile |
+| [Ollama](https://ollama.com) | Any recent version | Optional. Local LLM, fallback when a hosted model fails, and embeddings (TF-IDF is used without them) |
 | PostgreSQL | 14 or newer (tested on 18) | Optional. SQLite is used by default |
 
-The default model (`qwen2.5:7b`) needs about 5 GB of GPU memory. On a machine without a GPU it runs on the CPU, more slowly.
+The local model (`qwen2.5:7b`) needs about 5 GB of GPU memory. On a machine without a GPU it runs on the CPU, more slowly.
 
 ---
 
@@ -106,23 +108,27 @@ you leave out uses its default (see [Main `.env` settings](#main-env-settings)).
 
 ### 2. Choose an LLM
 
-**Option A: local model with Ollama (the default, no key needed)**
+**Option A: free hosted models on OpenRouter (the default)**
+
+1. Create a free key at https://openrouter.ai/keys.
+2. In `.env`, set:
+   ```
+   OPENROUTER_API_KEY=sk-or-...
+   ```
+
+Without a key the default profile can't be used, and jobs run on rules only (see **No LLM at all** below).
+
+**Option B: local model with Ollama (no key needed)**
 
 ```bash
 ollama pull qwen2.5:7b     # extraction, keyword findings and the report
 ollama pull bge-m3         # embeddings for keyword search and long pages (optional, TF-IDF is used without it)
 ```
 
-Keep Ollama running while you use the app.
+Then, in `.env`, set `LLM_PROFILE=ollama-local`. Keep Ollama running while you use the app.
 
-**Option B: free hosted models on OpenRouter**
-
-1. Create a free key at https://openrouter.ai/keys.
-2. In `.env`, set:
-   ```
-   OPENROUTER_API_KEY=sk-or-...
-   LLM_PROFILE=gemma-4-31b
-   ```
+With Option A, these Ollama models are still useful: `qwen2.5:7b` takes over if the hosted model fails, and
+`bge-m3` provides the embeddings. Both are optional.
 
 The available profiles are listed in [LLM profiles](#llm-profiles).
 
@@ -304,11 +310,11 @@ API keys are protected in four ways:
 
 | Profile | Model | Size | Needs |
 | --- | --- | --- | --- |
-| `ollama-local` **(default)** | `qwen2.5:7b` | 7B | Ollama |
+| `ollama-local` | `qwen2.5:7b` | 7B | Ollama |
 | `gemma-4-31b` | `google/gemma-4-31b-it:free` | 31B | OpenRouter key |
 | `nemotron-120b` | `nvidia/nemotron-3-super-120b-a12b:free` | 120B (12B active) | OpenRouter key |
 | `qwen-27b` | `qwen/qwen3.8-27b:free` | 27B | OpenRouter key |
-| `gemma-4-26b-moe` | `google/gemma-4-26b-a4b-it:free` | 26B (4B active) | OpenRouter key |
+| `gemma-4-26b-moe` **(default)** | `google/gemma-4-26b-a4b-it:free` | 26B (4B active) | OpenRouter key |
 | `lfm-2b` | `liquid/lfm-2.5-2.6b:free` | 2.6B | OpenRouter key |
 | `rules-only` | none | — | nothing |
 
@@ -325,7 +331,8 @@ model is set in `[rag]`; without it, retrieval uses TF-IDF.
 3. `active_profile` in `config/llm.toml`
 
 Free OpenRouter models change over time and are rate-limited. When a model is busy, the
-profile's `fallback_models` are tried in order. To add a model, copy a profile in
+profile's `fallback_models` are tried in order. If the model still fails, the rest of the job runs on
+`fallback_profile` (`ollama-local` by default). To add a model, copy a profile in
 `config/llm.toml` and change `model`. Free models are listed at
 https://openrouter.ai/models?max_price=0; choose one that supports `response_format`.
 
@@ -428,7 +435,7 @@ Full, interactive documentation: http://localhost:8000/docs.
 pytest
 ```
 
-The 65 tests need no network and no LLM. They cover governance checks, parsing, keyword search,
+The 72 tests need no network and no LLM. They cover governance checks, parsing, keyword search,
 RAG, grounding, validation, LLM configuration and job control (cancel, retry, status filters, the event
 stream), plus full pipeline runs against a mocked website. Tests use a temporary SQLite database and
 TF-IDF retrieval, so your data and your Ollama models are not touched.
@@ -463,7 +470,7 @@ webscraper/
 
 | Problem | Fix |
 | --- | --- |
-| Report says *"LLM not configured"* or jobs use rules only | Ollama isn't running or the model isn't pulled: run `ollama pull qwen2.5:7b`. For OpenRouter, check `OPENROUTER_API_KEY` and restart the backend. `python -m app.cli profiles` shows why a profile is unusable |
+| Report says *"LLM not configured"* or jobs use rules only | For the default OpenRouter profile, check `OPENROUTER_API_KEY` and restart the backend. For `ollama-local`, make sure Ollama is running and the model is pulled: run `ollama pull qwen2.5:7b`. `python -m app.cli profiles` shows why a profile is unusable |
 | Dashboard shows *"Cannot reach the API"* | Start the backend on port 8000 (see [Running the app](#running-the-app)) |
 | Changes to `.env` have no effect | Restart the backend. `--reload` doesn't watch `.env` |
 | *"local addresses are not allowed"* | Set `ALLOW_PRIVATE_HOSTS=true` to scrape `localhost` / `127.0.0.1` (development only) |
